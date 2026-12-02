@@ -354,6 +354,17 @@ export function newRoom(time) {
   return room;
 }
 export const villageOwner=room=>room.ownerId??Object.keys(room.farms)[0];
+
+export function removeVillageFarm(room,id){
+  delete room.farms[id];
+  if(room.verifiedFarmAccounts)delete room.verifiedFarmAccounts[id];
+  for(const [key,listing] of Object.entries(room.listings)){
+    if(listing.seller===id)delete room.listings[key];
+  }
+  for(const member of Object.values(room.farms)){
+    if(member.fishing?.cast?.target===id)member.fishing.cast=null;
+  }
+}
 function eachWeather(room, from, to, visit) {
   // Replay from the saved timestamp, not a moving window near the return time.
   // Growth callbacks can stop once ripe; fed animals/ponds have finite windows.
@@ -979,13 +990,7 @@ export function apply(room,id,input,now,catchRoll=0.5,{area,superAdmin=false}={}
     check(target!==owner,'Chủ làng không thể bị mời ra.');
     check(target!==id&&has(room.farms,target),'Thành viên này không còn trong làng hoặc là vườn của bạn.');
     const name=room.farms[target].name;
-    delete room.farms[target];
-    for(const [key,listing] of Object.entries(room.listings)){
-      if(listing.seller===target)delete room.listings[key];
-    }
-    for(const member of Object.values(room.farms)){
-      if(member.fishing?.cast?.target===target)member.fishing.cast=null;
-    }
+    removeVillageFarm(room,target);
     const message='Đã mời '+name+' ra khỏi làng.';
     record(farm,now,message);
     return message;

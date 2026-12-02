@@ -1,5 +1,5 @@
 import {recentSeconds,sceneKey,social} from './social.mjs';
-import {advanceLakeGames,isLakeGameAction,lakeGameView,playLakeGame} from './engine.mjs';
+import {advanceLakeGames,isLakeGameAction,lakeGameView,playLakeGame,removeVillageFarm} from './engine.mjs';
 import {advanceGardenHelpers, advanceVillage, advanceVillageDrive, apply, avatars, dayAt, GameError, has, hasVillageProject, needsPlayerLocation, newFarm, newRoom, playerLocationBlock, snapshot, startLivestockClock, startSoilClock, startVillageSecurity, unixNow, upgradeCalendar, villageOwner} from './engine.mjs';
 
 const reply=(value,status=200)=>new Response(JSON.stringify(value),{
@@ -41,9 +41,11 @@ const lookupAccountSession=async(db,token)=>{
 };
 const lookupOwnedRoom=async(db,accountId,roomCode)=>{
   if(!accountId||!roomCode) return null;
-  return await db.prepare(`SELECT room_code, farm_id, is_primary, last_used_at
-    FROM farm_account_links
-    WHERE account_id = ? AND room_code = ?
+  return await db.prepare(`SELECT l.room_code, l.farm_id, l.is_primary, l.last_used_at
+    FROM farm_account_links l JOIN farm_rooms r ON r.code = l.room_code
+    WHERE l.account_id = ? AND l.room_code = ? AND EXISTS (
+      SELECT 1 FROM json_each(r.state, '$.farms') f WHERE f.key = l.farm_id
+    )
     ORDER BY last_used_at DESC, is_primary DESC
     LIMIT 1`).bind(accountId,roomCode).first();
 };
@@ -120,10 +122,18 @@ async function registerAccount(db,request) {
     .bind(sessionId,accountId,token,null,now,now+accountSessionLifetime).run();
   if(farmId) {
     await ensurePrimaryRoom(db,accountId,roomCode,farmId);
-    if(isOwner)await db.prepare(`UPDATE farm_rooms
+    await db.prepare(`UPDATE farm_rooms
+      SET state = json_set(state, '$.verifiedFarmAccounts',
+        json_set(COALESCE(json_extract(state, '$.verifiedFarmAccounts'), '{}'), ?, ?)),
+        revision = revision + 1
+      WHERE code = ? AND EXISTS (SELECT 1 FROM json_each(state, '$.farms') f WHERE f.key = ?)`)
+      .bind('$."'+farmId+'"',accountId,roomCode,farmId).run();
+    await db.prepare(`UPDATE farm_rooms
       SET state = json_set(state, '$.ownerAccountId', ?), revision = revision + 1
-      WHERE code = ? AND json_extract(state, '$.ownerAccountId') IS NULL`)
-      .bind(accountId,roomCode).run();
+      WHERE code = ? AND json_extract(state, '$.ownerAccountId') IS NULL
+        AND (json_extract(state, '$.ownerId') = ? OR (json_extract(state, '$.ownerId') IS NULL AND ? = 1))
+        AND EXISTS (SELECT 1 FROM json_each(state, '$.farms') f WHERE f.key = ?)`)
+      .bind(accountId,roomCode,farmId,Number(isOwner),farmId).run();
   }
   const rooms=await accountRooms(db,accountId);
   return reply({account:{id:accountId,username},token,rooms:serializeAccountRooms(rooms)},200);
@@ -254,11 +264,29 @@ async function handleFarmRequest(request,env,metrics) {
         return reply({error:'Thao tác không hợp lệ.'},400);
       }
       const catchRoll=input?.action==='reel'?crypto.getRandomValues(new Uint32Array(1))[0]/2**32:undefined;
+      if(input?.action==='leaveVillage'&&input.confirm!==true)return reply({error:'Hãy xác nhận mất tài sản trước khi rời làng.'},400);
       for(let round=0;round<8;round++) {
         const row=await readRoom(db,code);
         if(!row) return reply({error:'Làng này không còn tồn tại.'},404);
         const state=JSON.parse(row.state), time=unixNow();
         if(!has(state.farms,id)) return reply({error:'Bạn không còn là thành viên của làng này.'},401);
+        if(input?.action==='leaveVillage'){
+          const wasOwner=id===villageOwner(state);
+          advanceLakeGames(state,time);
+          removeVillageFarm(state,id);
+          advanceLakeGames(state,time);
+          const [successor]=Object.keys(state.farms);
+          if(wasOwner&&successor){
+            state.ownerId=successor;
+            delete state.ownerAccountId;
+            const account=state.verifiedFarmAccounts?.[successor];
+            if(account)state.ownerAccountId=account;
+          }
+          const result=successor?await save(db,code,row.revision,state):
+            await db.prepare('DELETE FROM farm_rooms WHERE code = ? AND revision = ?').bind(code,row.revision).run();
+          if(result.meta.changes!==1)continue;
+          return reply({left:true,message:'Đã rời làng.'});
+        }
         const farm=state.farms[id];
         // Old account links did not require proof of control over the guest farm.
         const canManageMembers=superAdmin||(id===villageOwner(state)&&(!accountSession||state.ownerAccountId===accountSession.account_id));

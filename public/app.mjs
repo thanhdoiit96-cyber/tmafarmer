@@ -791,7 +791,7 @@ function fishingControls(source,now,{target,index,allowed=true}={}){
 function renderLake(farm,now){
   const head='<div class="lake-heading"><div><h2>Ao làng</h2><span class="care-note">Bến nước chung của làng</span></div>'+btn('Gặp Ông Sáu','data-lake-elder','subtle')+'</div>';
   const invites=incomingLakeGames(state).length;
-  const tabs='<div class="stock-tabs lake-tabs" aria-label="Hoạt động Ao làng">'+[['fishing','Bến câu'],['shore','Ven ao'],['book','Sổ cá'],['games','Trò chơi'+(invites?' <span class="badge">'+invites+'</span>':'')]].map(([key,label])=>btn(label,'data-lake-tab="'+key+'" aria-pressed="'+(lakeTab===key)+'"',lakeTab===key?'primary':'subtle')).join('')+'</div>';
+  const tabs='<div class="stock-tabs lake-tabs" aria-label="Hoạt động Ao làng">'+[['fishing','Bến câu'],['shore','Ven ao'],['book','Sổ cá'],['games','Trò chơi'+(invites?' <span class="lake-invite-badge">'+invites+'</span>':'')]].map(([key,label])=>btn(label,'data-lake-tab="'+key+'" aria-pressed="'+(lakeTab===key)+'"',lakeTab===key?'primary':'subtle')).join('')+'</div>';
   const wrap=body=>'<section class="lake-panel">'+head+tabs+body+'</section>';
   if(lakeTab==='games')return wrap(lakeLobby({online:!!session,state,btn,escape,page:lakeGamePage}));
   if(lakeTab==='shore'){
@@ -1514,7 +1514,7 @@ function areaButtons(farm) {
   return farmNavigation(farm,{tab,panel,visiting:!!neighborId}).map(entry=>
     {
       const invites=entry.area==='lake'?incomingLakeGames(state).length:0;
-      return '<button type="button" '+(entry.panel?'data-nav-panel="'+entry.panel+'"':'data-tab="'+entry.area+'"')+' class="'+(entry.active?'active':'')+'" aria-label="'+entry.label+(invites?' · '+invites+' lời mời':'')+'" title="'+entry.label+'"'+(entry.active?' aria-current="page"':'')+'>'+icon(entry.icon)+'<span class="nav-label">'+entry.label+'</span>'+(invites?'<span class="badge">'+invites+'</span>':'')+'</button>';
+      return '<button type="button" '+(entry.panel?'data-nav-panel="'+entry.panel+'"':'data-tab="'+entry.area+'"')+' class="'+(entry.active?'active':'')+'" aria-label="'+entry.label+(invites?' · '+invites+' lời mời':'')+'" title="'+entry.label+'"'+(entry.active?' aria-current="page"':'')+'>'+icon(entry.icon)+'<span class="nav-label">'+entry.label+'</span>'+(invites?'<span class="lake-invite-badge">'+invites+'</span>':'')+'</button>';
     }).join('');
 }
 function render(arrival) {
@@ -1556,6 +1556,11 @@ function render(arrival) {
   villagePage=neighborPage(state,villagePage).index;
   world.sync(selectedNeighbor?'visit':tab,state,{neighbor:selectedNeighbor,selection:selected,page:villagePage,arrival,tasks});
   $('#world-weather').innerHTML=tab==='home'||tab==='workshop'?'':'<button class="world-weather" type="button" data-weather title="'+escape(state.weather.name+' · '+state.weather.note+' · Bấm để xem dự báo')+'" aria-label="Xem dự báo: '+escape(state.weather.name)+'"><span class="weather-symbol" aria-hidden="true">'+state.weather.icon+'</span></button>';
+  const lakeInvites=incomingLakeGames(state).length;
+  const lakeAlert=$('[data-lake-alert]');
+  lakeAlert.hidden=!lakeInvites;
+  lakeAlert.querySelector('.lake-invite-badge').textContent=lakeInvites;
+  lakeAlert.setAttribute('aria-label',lakeInvites+' lời mời chơi tại Ao làng');
   $('#board').innerHTML={
     home:()=>renderHome(farm,now), workshop:()=>renderWorkshop(farm), field:()=>renderField(farm), lake:()=>renderLake(farm,now), coop:()=>renderCoop(farm,now), market:()=>renderMarket(farm), neighbors:()=>renderNeighbors(farm,now)
   }[tab]();
@@ -1612,7 +1617,7 @@ function render(arrival) {
 }
 function goTo(area,arrival,targetPanel='area') {
   if(landscape.matches)setPanelOpen(false);
-  if(area==='lake'&&(incomingLakeGames(state).length||state?.lakeGames?.some(match=>match.status==='play')))lakeTab='games';
+  if(area==='lake'&&(incomingLakeGames(state).length||state?.lakeGames?.some(match=>match.roomOpen||match.status==='play')))lakeTab='games';
   tab=area; neighborId=null; panel=targetPanel; render(arrival);
 }
 function recoveryArrival(key,operation){
@@ -1757,20 +1762,22 @@ function modal(title,html) {
   if(!dialog.open) dialog.showModal();
 }
 const findLakeMatch=id=>state?.lakeGames?.find(match=>match.id===id);
-const lakeStamp=match=>match.status+':'+(match.move??0);
+const lakeStamp=match=>[match.status,match.move,match.roomOpen,match.proposal?.id].join(':');
 function showLakeGame(match,view='board',detail){
   if(!match)return;
   const title=lakeGames[match.game].name;
   const action=(label,key,attrs='',style='subtle')=>btn(label,'data-lake-game="'+key+'" data-match="'+match.id+'" '+attrs,style);
-  if(view==='forfeit'){
-    modal('Bỏ trận '+title,'<p>Bạn sẽ xử thua và mất '+match.stake+' xu đã cược.</p><div class="actions">'+action('Quay lại bàn','open')+action('Xác nhận bỏ trận','forfeit','','danger')+'</div><p id="dialog-error" role="status"></p>');
+  if(view==='leave'){
+    modal('Rời phòng','<p>'+(match.status==='play'?'Bạn sẽ bị xử thua và mất '+match.stake+' xu đã cược.':'Phòng sẽ đóng cho cả hai người.')+'</p><div class="actions">'+action('Quay lại phòng','open')+action('Xác nhận rời phòng','leave','','danger')+'</div><p id="dialog-error" role="status"></p>');
+  }else if(view==='propose'){
+    modal('Chọn trò cho ván tiếp',inviteForm(state,escape,match));
   }else if(view==='pit'){
     modal(title,'<p>Chọn hướng rải quân từ ô '+detail+'.</p><div class="actions">'+
       action('Theo chiều kim đồng hồ','move','data-index="'+detail+'" data-direction="1"','primary')+
       action('Ngược chiều kim đồng hồ','move','data-index="'+detail+'" data-direction="-1"')+
       action('Quay lại bàn','open')+'</div><p id="dialog-error" role="status"></p>');
   }else if(match.status==='invite')modal('Lời mời · '+title,lakeOffer(match,btn,escape));
-  else modal(title,lakeMatchBody(match,btn,escape));
+  else modal(title,lakeMatchBody(match,btn,escape,state.me));
   dialog.dataset.lakeMatch=match.id;
   dialog.dataset.lakeStamp=lakeStamp(match);
   for(const node of dialog.querySelectorAll('[data-until]'))node.textContent=duration(Number(node.dataset.until)-currentTime());
@@ -1782,6 +1789,11 @@ function syncLakeGameDialog(){
   if(lakeStamp(match)!==dialog.dataset.lakeStamp)showLakeGame(match);
 }
 async function handleLakeGameButton(data){
+  if(data.lakeGame==='notice'){
+    if(dialog.open)dialog.close();
+    lakeTab='games';goTo('lake');setPanelOpen(true);
+    reveal('.control-panel');return;
+  }
   if(data.lakeGame==='invite'){
     if(session&&tab==='lake')modal('Mời chơi ở Ao làng',inviteForm(state,escape));
     return;
@@ -1791,8 +1803,9 @@ async function handleLakeGameButton(data){
   const command=data.lakeGame;
   if(command==='open'||command==='offer'){showLakeGame(match);return;}
   if(command==='pit'){showLakeGame(match,'pit',Number(data.index));return;}
-  if(command==='confirmForfeit'){showLakeGame(match,'forfeit');return;}
-  const action={accept:'lakeAccept',decline:'lakeDecline',move:'lakeMove',pass:'lakeMove',forfeit:'lakeForfeit'}[command];
+  if(command==='confirmLeave'){showLakeGame(match,'leave');return;}
+  if(command==='propose'){showLakeGame(match,'propose');return;}
+  const action={accept:'lakeAccept',decline:'lakeDecline',move:'lakeMove',pass:'lakeMove',leave:'lakeLeave',ready:'lakeReady',cancelRound:'lakeCancelRound'}[command];
   if(!action)return;
   const input={action,target:match.id,move:match.move};
   if(command==='move'){
@@ -1800,10 +1813,12 @@ async function handleLakeGameButton(data){
     if(data.direction)input.source=data.direction;
   }
   if(command==='pass')input.item='pass';
+  if(command==='leave')input.source=match.status;
+  if(command==='ready'||command==='cancelRound')input.item=match.proposal?.id;
   const fromDialog=dialog.dataset.lakeMatch===match.id;
   if(await perform(input)){
     if(command==='decline'&&fromDialog&&dialog.open)dialog.close();
-    else if(command!=='decline')showLakeGame(findLakeMatch(match.id));
+    else if(command!=='decline'&&!fromDialog)showLakeGame(findLakeMatch(match.id));
   }
 }
 function showLakeElder(){
@@ -1888,7 +1903,8 @@ function showRoom() {
       '<div class="actions">'+btn('Đăng nhập tài khoản','data-account','primary')+btn('Tạo tài khoản','data-account-mode="register"','subtle')+'</div>';
     modal('Làng của bạn','<p>Chia sẻ mã '+session.code+' hoặc gửi đường dẫn cho hàng xóm. Làng có tối đa 12 vườn.</p>'+accountSummary+accountActions+'<div class="actions">'+
       btn('Sao chép liên kết','data-copy','primary')+
-      btn('Về vườn chơi thử','data-back-demo','subtle')+'</div>');
+      btn('Về vườn chơi thử','data-back-demo','subtle')+
+      btn('Rời làng','data-leave-village','danger')+'</div>');
     return;
   }
   const previous=store.read(previousKey);
@@ -1897,6 +1913,41 @@ function showRoom() {
     btn('Đăng nhập khác','data-account','primary')+btn('Đăng xuất','data-account-logout','subtle')+'</div>':
     '<div class="actions">'+btn('Đăng nhập tài khoản','data-account','primary')+'</div>';
   modal('Vào làng','<p>Nhập tên vườn và mã của bạn bè. Nếu để trống mã, bạn sẽ tạo làng mới.</p>'+accountControls+'<form data-form="join"><label>Tên vườn<input name="name" required minlength="2" maxlength="24" placeholder="Ví dụ: Vườn của Đổi"></label><label>Mã làng<input name="code" value="'+inviteCode+'" maxlength="8" placeholder="Để trống nếu tạo làng"></label>'+avatarOptions(state?.me.avatar)+'<div class="actions"><button class="btn primary">Bắt đầu chơi online</button>'+btn('Chơi nhanh','data-quick-avatar','subtle')+'</div></form>'+rejoin+'<p id="dialog-error" role="status"></p>');
+}
+function confirmLeaveVillage(){
+  if(!session||!state)return;
+  const owner=state.villageOwnerId===state.me.id;
+  const outcome=owner?(state.neighbors.length?'Thành viên tham gia sớm nhất còn lại sẽ làm chủ làng.':'Làng sẽ đóng vì bạn là thành viên cuối cùng.'):'';
+  modal('Rời làng '+session.code,
+    '<p>Vườn <strong>'+escape(state.me.name)+'</strong> và toàn bộ xu, vật phẩm, đất, cây trồng, vật nuôi, công trình, sạp hàng và tiến độ trong làng sẽ bị xóa vĩnh viễn.</p>'+
+    (outcome?'<p>'+outcome+'</p>':'')+
+    '<p>Sau khi rời, bạn sẽ về vườn chơi thử.</p><div class="actions">'+btn('Ở lại','data-room autofocus','subtle')+
+    btn('Xác nhận rời và mất tài sản','data-confirm-leave-village','danger')+'</div><p id="dialog-error" role="status"></p>');
+}
+async function leaveCurrentVillage(button){
+  if(!session||busy)return;
+  const credentials=session;
+  busy=true;
+  button.disabled=true;
+  try{
+    try{
+      const result=await api('action',{action:'leaveVillage',confirm:true,requestId:crypto.randomUUID()},credentials);
+      if(!result.left)throw new Error('Chưa nhận được xác nhận rời làng từ máy chủ.');
+    }catch(error){
+      if(error.status!==401&&error.status!==404)throw error;
+    }
+    if(credentials!==session)return;
+    if(store.read(previousKey)?.code===credentials.code)store.write(previousKey,null);
+    dialog.close();
+    backToDemo();
+    showToast('Đã rời làng.');
+  }catch(error){
+    const inline=dialog.querySelector('#dialog-error');
+    if(inline)inline.textContent=error.message;
+  }finally{
+    busy=false;
+    button.disabled=false;
+  }
 }
 function backToDemo(){
   session=null;
@@ -2327,6 +2378,8 @@ document.addEventListener('click',async e=>{
   else if('villageGoods' in d) showVillageGoods(d.villageGoods,d.stallId);
   else if('weather' in d) showWeather();
   else if('room' in d) showRoom();
+  else if('leaveVillage' in d) confirmLeaveVillage();
+  else if('confirmLeaveVillage' in d) await leaveCurrentVillage(el);
   else if('avatarMenu' in d) showAvatar();
   else if('settings' in d) showSettings();
   else if('viewMode' in d) await changeViewMode(d.viewMode);
@@ -2536,13 +2589,15 @@ dialog.addEventListener('submit',async e=>{
   const mode=form.dataset.form;
   if(mode==='lakeInvite'){
     if(await perform({action:mode,target:values.target,item:values.item,amount:Number(values.amount)})&&form.isConnected)dialog.close();
+  }else if(mode==='lakePropose'){
+    await perform({action:mode,target:form.dataset.match,item:values.item,amount:Number(values.amount)});
   }else if(mode==='lakeCards'){
     const match=findLakeMatch(form.dataset.match);
     const cards=new FormData(form).getAll('card');
     if(!cards.length){
       form.parentElement.querySelector('#dialog-error').textContent='Chọn ít nhất một lá bài.';
     }else if(match&&await perform({action:'lakeMove',target:match.id,move:match.move,item:cards.join(',')})){
-      showLakeGame(findLakeMatch(match.id));
+      if(!dialog.dataset.lakeMatch)showLakeGame(findLakeMatch(match.id));
     }
   }else if(mode==='join') {
     busy=true;
@@ -2653,7 +2708,7 @@ setInterval(()=>{
   document.querySelectorAll('[data-until]').forEach(node=>node.textContent=duration(Number(node.dataset.until)-now));
   document.querySelectorAll('[data-clock]').forEach(node=>node.textContent=duration((node.dataset.clock==='day'?state.dayEnds:state.next)-now));
 },1000);
-const playingLakeGame=()=>session&&state?.lakeGames?.some(match=>match.status==='play');
+const playingLakeGame=()=>session&&state?.lakeGames?.some(match=>match.status==='play'||match.roomOpen&&(tab==='lake'||dialog.dataset.lakeMatch===match.id));
 setInterval(()=>{if(!document.hidden&&!playingLakeGame())void refresh();},4000);
 let lakePolling=false;
 setInterval(async()=>{

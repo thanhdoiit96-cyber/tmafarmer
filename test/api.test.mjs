@@ -8,6 +8,59 @@ import {drinkingWell,plotPosition} from '../public/world-layout.mjs';
 import {animals,dayAt,orderList,unixNow} from '../public/game.mjs';
 import {localSpeechNamespace} from '../server/scene-speech.mjs';
 
+test('confirmed village departure deletes the farm, transfers ownership and closes an empty village',async()=>{
+  const db=new DatabaseSync(':memory:');
+  try{
+    for(const migration of ['0000_rooms','0001_scene_social','0002_accounts'])db.exec(readFileSync(new URL('../drizzle/'+migration+'.sql',import.meta.url),'utf8'));
+    const DB={prepare(sql){const query=db.prepare(sql);return {bind(...params){return {
+      first:async()=>query.get(...params),all:async()=>({results:query.all(...params)}),run:async()=>({meta:query.run(...params)}),
+    };}};}};
+    const api=async(path,body,session)=>{
+      const headers=session?{authorization:'Bearer '+session.token,'x-room-code':session.code}:{};
+      const response=await worker.fetch(new Request('https://farm.example/api/'+path,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined}),{DB});
+      return {status:response.status,...await response.json()};
+    };
+    const action=(session,input)=>api('action',{requestId:crypto.randomUUID(),...input},session);
+    const owner=await api('join',{name:'Vườn chủ làng'});
+    const next=await api('join',{name:'Vườn kế nhiệm',code:owner.code});
+    const other=await api('join',{name:'Vườn hàng xóm',code:owner.code});
+    const ownerId=owner.state.me.id,nextId=next.state.me.id,otherId=other.state.me.id;
+    const register=async (player,username)=>({
+      ...await api('account/register',{username,password:'test-password',roomCode:owner.code},player),
+      code:owner.code,
+    });
+    const ownerAccount=await register(owner,'leaving_owner'),nextAccount=await register(next,'next_owner');
+    const read=()=>JSON.parse(db.prepare('SELECT state FROM farm_rooms WHERE code = ?').get(owner.code).state);
+    const fixture=read();
+    fixture.farms[ownerId].coins=419;
+    fixture.farms[ownerId].inventory.wheat=20;
+    fixture.listings[1]={id:1,seller:ownerId,item:'wheat',qty:3,price:4};
+    fixture.farms[otherId].fishing={cast:{target:ownerId}};
+    fixture.lakeMatches={saved:{id:'saved',players:[ownerId,nextId],status:'play',roomOpen:true,stake:10,deadline:unixNow()+60}};
+    db.prepare('UPDATE farm_rooms SET state = ? WHERE code = ?').run(JSON.stringify(fixture),owner.code);
+    assert.equal((await action(ownerAccount,{action:'leaveVillage'})).status,400);
+    assert.equal(read().farms[ownerId].coins,419);
+    assert.equal((await action(ownerAccount,{action:'leaveVillage',target:otherId,confirm:true})).left,true);
+    const remaining=read();
+    assert.ok(!remaining.farms[ownerId]&&remaining.farms[otherId]);
+    assert.deepEqual(remaining.listings,{});
+    assert.equal(remaining.farms[otherId].fishing.cast,null);
+    assert.equal(remaining.lakeMatches.saved.roomOpen,false);
+    assert.equal(remaining.farms[nextId].coins,118);
+    assert.equal((await api('state',null,owner)).status,401);
+    assert.deepEqual((await api('account/me',null,ownerAccount)).rooms,[]);
+    assert.equal((await api('state',null,nextAccount)).state.canManageMembers,true);
+    const rejoin=await api('join',{name:'Vườn mới',code:owner.code});
+    assert.notEqual(rejoin.state.me.id,ownerId);
+    assert.equal(rejoin.state.me.coins,100);
+    await action(rejoin,{action:'leaveVillage',confirm:true});
+    await action(nextAccount,{action:'leaveVillage',confirm:true});
+    assert.equal((await api('state',null,other)).state.canManageMembers,true);
+    assert.equal((await action(other,{action:'leaveVillage',confirm:true})).left,true);
+    assert.equal((await api('state',null,other)).status,404);
+  }finally{db.close();}
+});
+
 test('two guest sessions share durable D1-style state with atomic sales, presence and area chat',async()=>{
   const db=new DatabaseSync(':memory:');
   for(const migration of ['0000_rooms','0001_scene_social','0002_accounts'])db.exec(readFileSync(new URL('../drizzle/'+migration+'.sql',import.meta.url),'utf8'));

@@ -178,13 +178,47 @@ h1{margin:0 0 6px;font:800 clamp(30px,4vw,48px)/.99 var(--display);letter-spacin
 .lake-quan>div:first-child{grid-area:left}.lake-quan>div:last-child{grid-area:right}
 .lake-quan .btn{padding-inline:3px;min-width:0}
 .lake-bau{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
-.lake-hand{display:grid;grid-template-columns:repeat(auto-fit,minmax(42px,1fr));gap:5px;min-width:0;border:1px solid #b99a67;border-radius:8px;padding:7px}
+.lake-invite-badge{display:inline-grid;place-items:center;flex:none;min-width:18px;height:18px;padding-inline:4px;border-radius:10px;background:#a52d28;color:#fff9ec;font-size:11px;font-weight:800;line-height:1}
+button.lake-alert{cursor:pointer;pointer-events:auto}
+.lake-alert[hidden]{display:none}
+.lake-seats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.lake-seat{display:flex;align-items:center;gap:4px;border:1px solid #d4be94;border-radius:8px;background:#f2e4c6;padding-inline:3px 7px;min-width:0}
+.lake-seat[data-turn="true"]{border-color:#347057;background:#e5edcf;box-shadow:inset 0 0 0 1px #759766}
+.lake-seat .avatar-portrait{flex:none;zoom:.75}
+.lake-seat strong,.lake-seat small{display:block;overflow-wrap:anywhere;line-height:1.25}
+.lake-seat small{color:#526547}
+.lake-felt{padding:8px;border:2px solid #98683b;border-radius:10px;color:#fff4d7;background:radial-gradient(ellipse at 45% 45%,#3b7755,#204c3a);box-shadow:inset 0 0 0 1px #b0aa73}
+.lake-felt .row{gap:5px;flex-wrap:wrap;margin-bottom:4px}
+.lake-felt .row span{font-size:11px}
+.lake-bau .btn,.lake-dice>span{display:grid;justify-items:center;align-content:center;gap:2px;min-width:0;padding:3px;background:#fff1cd;border-color:#bc9259;color:#553b29;font-size:11px}
+.lake-bau .btn[data-picked="true"]{opacity:1;color:#2d5039;border-color:#da9d3c;background:#ffdf91}
+.lake-face{font-size:20px;line-height:1.1}
+.lake-dice{display:flex;justify-content:center;gap:6px;margin-block:5px}
+.lake-dice>span{min-width:40px;min-height:36px;border:1px solid #d6b882;border-radius:7px;box-shadow:0 2px #132d24;animation:lake-dice-reveal .25s ease-out both}
+.lake-dice>span:nth-child(2){animation-delay:.05s}.lake-dice>span:nth-child(3){animation-delay:.1s}
+@keyframes lake-dice-reveal{from{transform:translateY(-5px) rotate(-9deg);opacity:.5}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.lake-dice>span{animation:none}}
+.lake-pile{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-height:32px;margin-top:4px}
+.lake-playing-card{display:grid;justify-items:center;align-content:center;gap:1px;min-width:28px;min-height:34px;border:1px solid #c8aa71;background:#fff8e6;border-radius:5px;padding:2px;color:#214235;line-height:1.1;box-shadow:0 1px 1px #2e2a214d}
+.lake-playing-card[data-red="true"]{color:#922d2b}
+.lake-hand{display:grid;grid-template-columns:repeat(auto-fit,minmax(36px,1fr));gap:4px;min-width:0;border:1px solid #b99a67;border-radius:8px;padding:6px}
 .lake-hand label{position:relative;display:block;text-align:center}
 .lake-hand label input{position:absolute;opacity:0;width:1px;height:1px}
-.lake-hand label span{display:block;border:1px solid #c8aa71;background:#fff8e6;border-radius:6px;padding:8px 1px;color:#214235}
-.lake-hand label[data-red="true"] span{color:#923c2f}
-.lake-hand label input:checked+span{background:#deebcb;border-color:#38664c;box-shadow:inset 0 0 0 1px #38664c}
+.lake-hand label input:checked+span{background:#deebcb;border-color:#38664c;box-shadow:inset 0 0 0 1px #38664c;transform:translateY(-2px)}
 .lake-hand label input:focus-visible+span{outline:2px solid #38664c}
+.lake-table-layout{display:grid;gap:8px}
+.lake-table-info,.lake-table-board{min-width:0}
+.lake-table-info>.row{flex-wrap:wrap;gap:4px;margin-bottom:5px}
+@media (orientation:landscape) and (max-height:480px){
+  .lake-table-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.65fr)}
+  .lake-table-info p,.lake-table-board p{margin-block:4px}
+  .lake-table-info .lake-seats{grid-template-columns:1fr;gap:4px;margin-bottom:4px}
+  .lake-table-info .lake-seat .avatar-portrait{zoom:.62}
+  .lake-table-info .lake-seat strong{font-size:12px}
+  .lake-table-board .lake-hand{grid-template-columns:repeat(auto-fit,minmax(28px,1fr));gap:3px;padding:4px}
+  .lake-table-board .lake-playing-card{min-width:24px;min-height:30px;padding:1px}
+  .lake-table-board .lake-felt{padding:5px}
+}
 .stock-pages{display:grid;grid-template-columns:minmax(68px,1fr) auto minmax(68px,1fr);align-items:center;gap:5px;margin-top:7px;text-align:center;color:var(--muted);font-size:10px;font-weight:700;font-variant-numeric:tabular-nums}
 .stock-pages .btn{min-height:36px;padding-inline:6px}
 .stock-grid{margin-top:7px;align-items:stretch}

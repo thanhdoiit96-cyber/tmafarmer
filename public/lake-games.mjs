@@ -43,11 +43,14 @@ function finish(room,match,winner,reason,time){
     for(const id of match.players)if(room.farms[id])room.farms[id].coins+=(pot-fee)/2;
   }else if(room.farms[match.players[winner]])room.farms[match.players[winner]].coins+=pot-fee;
   match.status='done';
+  match.roomOpen??=true;
   match.winner=winner;
   match.reason=reason;
   match.fee=fee;
   match.finishedAt=time;
   delete match.board;
+  delete match.deadline;
+  delete match.turn;
 }
 
 export function advanceLakeGames(room,time){
@@ -55,16 +58,18 @@ export function advanceLakeGames(room,time){
   let changed=false;
   for(const match of Object.values(room.lakeMatches)){
     const present=match.players.map(id=>Object.hasOwn(room.farms,id));
-    if(match.status==='done'&&match.finishedAt<=time-86400||
+    if(match.status==='done'&&!match.roomOpen&&match.finishedAt<=time-86400||
       match.status==='invite'&&(time>=match.deadline||present.includes(false))){
       delete room.lakeMatches[match.id];changed=true;
     }else if(match.status==='play'&&present.includes(false)){
-      finish(room,match,present.indexOf(true),'left',time);changed=true;
+      finish(room,match,present.indexOf(true),'left',time);match.roomOpen=false;changed=true;
     }else if(match.status==='play'&&time>=match.deadline){
       finish(room,match,other(match.turn),'timeout',time);changed=true;
+    }else if(match.roomOpen&&present.includes(false)){
+      match.roomOpen=false;delete match.proposal;changed=true;
     }
   }
-  const completed=Object.values(room.lakeMatches).filter(match=>match.status==='done').sort((a,b)=>b.finishedAt-a.finishedAt);
+  const completed=Object.values(room.lakeMatches).filter(match=>match.status==='done'&&!match.roomOpen).sort((a,b)=>b.finishedAt-a.finishedAt);
   for(const match of completed.slice(36)){delete room.lakeMatches[match.id];changed=true;}
   return changed;
 }
@@ -76,7 +81,7 @@ export function lakeGameView(room,id){
     let visible=board;
     if(board&&match.game==='cards')visible={hand:board.hands[side],remaining:board.hands[other(side)].length,pile:board.pile,played:board.played};
     if(board&&match.game==='bau')visible={scores:board.scores,picked:board.picks[side],rounds:board.rounds};
-    return {...details,side,opponent,name:room.farms[opponent]?.name??'Thành viên đã rời làng',board:visible};
+    return {...details,side,opponent,name:room.farms[opponent]?.name??'Thành viên đã rời làng',avatar:room.farms[opponent]?.avatar,board:visible};
   });
 }
 
@@ -175,11 +180,11 @@ function cardMove(board,side,item,check){
   if(!board.hands[side].length)return side;
 }
 
-export const isLakeGameAction=action=>['lakeInvite','lakeAccept','lakeDecline','lakeMove','lakeForfeit'].includes(action);
+export const isLakeGameAction=action=>['lakeInvite','lakeAccept','lakeDecline','lakeMove','lakeForfeit','lakePropose','lakeReady','lakeCancelRound','lakeLeave'].includes(action);
 export function playLakeGame(room,id,input,time,{nearLake,ErrorType=Error,random=randomInt}={}){
   const check=(condition,message)=>{if(!condition)throw new ErrorType(message);};
   const matches=room.lakeMatches??={};
-  const active=player=>Object.values(matches).some(match=>match.status==='play'&&match.players.includes(player));
+  const active=player=>Object.values(matches).some(match=>(match.roomOpen||match.status==='play')&&match.players.includes(player));
   const {action,target,item,amount,index,source}=input;
   if(action==='lakeInvite'){
     check(nearLake,'Hãy ra Ao làng để gửi lời mời.');
@@ -201,27 +206,55 @@ export function playLakeGame(room,id,input,time,{nearLake,ErrorType=Error,random
     check(match.status==='invite','Lời mời đã được xử lý.');
     delete matches[target];return side?'Đã từ chối lời mời.':'Đã hủy lời mời.';
   }
-  if(action==='lakeAccept'){
-    check(match.status==='invite'&&side===1,'Lời mời đã được xử lý hoặc không gửi tới bạn.');
-    check(nearLake,'Hãy ra Ao làng để nhận lời.');
-    check(match.players.every(player=>!active(player)),'Một người đang có trận chưa kết thúc.');
-    const cost=stakeCost(match.game);
+  if(action==='lakeLeave'){
+    check(match.roomOpen||match.status==='play','Phòng đã đóng.');
+    check(source===match.status,'Trạng thái phòng đã đổi. Hãy xem lại trước khi rời.');
+    if(match.status==='play')finish(room,match,other(side),'quit',time);
+    match.roomOpen=false;
+    delete match.proposal;
+    return 'Đã rời phòng.';
+  }
+  if(action==='lakePropose'){
+    check(match.roomOpen&&match.status==='done'&&!match.proposal,'Phòng đang có trận hoặc đang chờ xác nhận.');
+    check(Object.hasOwn(lakeGames,item)&&lakeStakes.includes(amount),'Trò chơi hoặc mức cược không hợp lệ.');
+    check(room.farms[id].coins>=amount,'Bạn chưa đủ xu để đặt cược.');
+    match.proposal={id:input.requestId,by:side,game:item,stake:amount};
+    return 'Đã đề xuất ván mới.';
+  }
+  if(action==='lakeCancelRound'){
+    check(match.roomOpen&&match.proposal&&match.proposal.id===item,'Đề xuất đã thay đổi.');
+    delete match.proposal;
+    return 'Đã bỏ đề xuất ván mới.';
+  }
+  if(action==='lakeAccept'||action==='lakeReady'){
+    const first=action==='lakeAccept';
+    if(first){
+      check(match.status==='invite'&&side===1,'Lời mời đã được xử lý hoặc không gửi tới bạn.');
+      check(nearLake,'Hãy ra Ao làng để nhận lời.');
+      check(match.players.every(player=>!active(player)),'Một người đang ở trong phòng chơi khác.');
+    }else check(match.roomOpen&&match.status==='done'&&match.proposal&&match.proposal.id===item&&match.proposal.by!==side,'Đề xuất ván mới đã thay đổi.');
+    const {game,stake}=first?match:match.proposal;
+    const cost=stakeCost(game);
     const healths=match.players.map(player=>{
       const farm=room.farms[player], health=wellnessAt(farm,time);
-      check(farm.coins>=match.stake,'Một người đã không còn đủ xu cược.');
+      check(farm.coins>=stake,'Một người đã không còn đủ xu cược.');
       check(!workBlock(health,cost,time),'Một người chưa đủ thể lực hoặc đang nghỉ.');
       return health;
     });
     match.players.forEach((player,index)=>{
       const farm=room.farms[player];
-      farm.coins-=match.stake;
+      farm.coins-=stake;
       farm.wellness=spendWork(healths[index],cost);
     });
     match.status='play';
-    match.board=opening(match.game,random);
+    match.roomOpen=true;
+    match.game=game;
+    match.stake=stake;
+    match.board=opening(game,random);
     match.turn=random(2);
     match.deadline=time+lakeTurnSeconds;
-    match.move=0;
+    match.move=(match.move??-1)+1;
+    for(const key of ['proposal','summary','winner','reason','fee','finishedAt'])delete match[key];
     for(const pending of Object.values(matches)){
       if(pending.status==='invite'&&pending.players.some(player=>match.players.includes(player)))delete matches[pending.id];
     }

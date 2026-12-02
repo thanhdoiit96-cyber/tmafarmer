@@ -1,5 +1,11 @@
 # Kế hoạch chuyển đổi Pixel Art
 
+### Bàn chơi Ao làng
+
+Bầu cua và Tiến lên dùng pose đứng từ atlas nhân vật hiện có, bên cạnh
+tên và điểm hoặc số lá bài. Mặt bàn, quân xúc xắc và lá bài hiển thị
+bằng HTML/CSS. Hiệu ứng hiện xúc xắc tôn trọng tùy chọn giảm chuyển động.
+
 ### Vườn nhà trong chế độ 3D thử nghiệm
 
 Three.js dựng nền cỏ, đường và ao từ các lớp địa hình hiện có. Luống dùng

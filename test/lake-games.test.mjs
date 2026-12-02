@@ -86,6 +86,32 @@ test('Tiến lên reveals only the viewer hand and validates combinations, pass 
   assert.equal(room.village.fund,2);
 });
 
+test('a room survives results, changes games only after the other seat confirms and closes on leave',()=>{
+  const {room,match,time}=matchFor('caro');
+  const act=(side,action,fields={})=>playLakeGame(room,side,request(action,{target:match.id,...fields}),time,{random:()=>0});
+  const firstId=match.id;
+  act('b','lakeForfeit');
+  assert.equal(match.roomOpen,true);
+  assert.equal(match.deadline,undefined);
+  assert.throws(()=>act('b','lakeReady'),/đã thay đổi/);
+  act('a','lakePropose',{item:'bau',amount:20});
+  const proposal=match.proposal.id;
+  assert.equal(room.farms.a.coins,108);
+  assert.throws(()=>act('a','lakeReady',{item:proposal}),/đã thay đổi/);
+  assert.throws(()=>act('b','lakeReady',{item:'old'}),/đã thay đổi/);
+  act('b','lakeReady',{item:proposal});
+  assert.equal(match.id,firstId);
+  assert.equal(match.game,'bau');
+  assert.equal(room.farms.a.coins,88);
+  assert.equal(room.farms.b.wellness.stamina,58);
+  assert.throws(()=>act('a','lakeMove',{move:0,index:0}),/Lượt chơi/);
+  assert.throws(()=>act('b','lakeLeave',{source:'done'}),/đã đổi/);
+  act('b','lakeLeave',{source:'play'});
+  assert.equal(match.roomOpen,false);
+  assert.equal(match.winner,0);
+  assert.equal(room.village.fund,6);
+});
+
 test('two authenticated players can reconnect to a match and a replay cannot debit or settle twice',async()=>{
   const db=new DatabaseSync(':memory:');
   try{
