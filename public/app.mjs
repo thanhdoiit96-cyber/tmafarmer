@@ -114,6 +114,9 @@ let stockTooltipCard;
 let supplyGroup='all', workshopTab='food';
 const workshopTabs={food:'Thực phẩm',tools:'Công cụ',materials:'Vật tư'};
 const world=createWorld(worldFrame,interactWithWorld,landscape);
+const viewModeKey='mua-vui-view-mode:1';
+let viewMode='2d',viewModeRequest=0;
+if(store.read(viewModeKey)==='3d')void changeViewMode('3d');
 const sceneChat=createSceneChat({api,world,showToast,context:()=>state&&{session,player:state.me.id,area:tab==='neighbors'&&neighborId?'visit':tab,host:neighborId}});
 let tasks=[];
 let taskBookTab='tasks',taskBookPage=0,taskBookGroup=null,taskDetailPage=0,taskBookSize=6;
@@ -1746,13 +1749,47 @@ function showMobileMenu(){
   const fullscreen=document.fullscreenEnabled&&(document.fullscreenElement?document.exitFullscreen:document.documentElement.requestFullscreen);
   modal('Khu vực','<nav class="mobile-area-list" aria-label="Di chuyển tới khu vực">'+areaButtons(state.me)+'</nav>'+
     '<div class="mobile-options">'+btn(icon('users')+escape(roomLabel),'data-room')+btn(icon('users')+'Nhân vật','data-avatar-menu')+
-    btn(icon('music')+'Nhạc nền','data-music-menu')+btn(icon('help')+'Hướng dẫn','data-info')+
+    btn('Cài đặt','data-settings')+btn(icon('help')+'Hướng dẫn','data-info')+
     (fullscreen?btn(document.fullscreenElement?'Thoát toàn màn hình':'Toàn màn hình','data-fullscreen'): '')+'</div>');
 }
 function showMusic(){
   modal('Nhạc nền','<p>Vườn sớm</p><label class="music-volume">Âm lượng <output for="farm-volume">'+music.volume+'%</output>'+
     '<input id="farm-volume" type="range" min="0" max="100" step="1" value="'+music.volume+'" data-music-volume></label>'+
     '<div class="actions">'+btn('Tắt tiếng','data-music-mute aria-pressed="'+music.muted+'"',music.muted?'primary':'subtle')+'</div>');
+}
+function showSettings(){
+  modal('Cài đặt','<fieldset class="view-settings"><legend>Hiển thị bản đồ</legend><div class="actions">'+
+    btn('2D','data-view-mode="2d"')+btn('3D thử nghiệm','data-view-mode="3d"')+
+    '</div><p role="status" data-view-status></p></fieldset><div class="actions">'+
+    btn('Nhạc nền','data-music-menu')+'</div>');
+  updateViewSettings();
+}
+function updateViewSettings(message=''){
+  dialog.querySelectorAll('[data-view-mode]').forEach(button=>{
+    const selected=button.dataset.viewMode===viewMode;
+    button.setAttribute('aria-pressed',String(selected));
+    button.classList.toggle('primary',selected);
+    button.classList.toggle('subtle',!selected);
+  });
+  const status=dialog.querySelector('[data-view-status]');
+  if(status)status.textContent=message;
+}
+async function changeViewMode(mode){
+  const request=++viewModeRequest;
+  const fallback=()=>{
+    viewMode='2d';
+    store.write(viewModeKey,viewMode);
+    const message='Không thể hiển thị 3D. Đã chuyển về 2D.';
+    updateViewSettings(message);
+    if(!dialog.open||!dialog.querySelector('[data-view-status]'))showToast(message,true);
+  };
+  updateViewSettings(mode==='3d'?'Đang mở chế độ 3D…':'');
+  const ready=await world.setViewMode(mode,fallback);
+  if(request!==viewModeRequest)return;
+  if(!ready){fallback();return;}
+  viewMode=mode;
+  store.write(viewModeKey,mode);
+  updateViewSettings();
 }
 function avatarOptions(current){
   const selected=avatarOf(current),details=avatarDetails[selected];
@@ -2210,6 +2247,8 @@ document.addEventListener('click',async e=>{
   else if('weather' in d) showWeather();
   else if('room' in d) showRoom();
   else if('avatarMenu' in d) showAvatar();
+  else if('settings' in d) showSettings();
+  else if('viewMode' in d) await changeViewMode(d.viewMode);
   else if('musicMenu' in d)showMusic();
   else if('musicMute' in d){
     music.toggleMute();

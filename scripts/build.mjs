@@ -34,7 +34,7 @@ async function collect(directory,prefix=''){
   for(const entry of await readdir(directory,{withFileTypes:true})){
     const relative=prefix+entry.name,path=directory+'/'+entry.name;
     if(entry.isDirectory()){await collect(path,relative+'/');continue;}
-    const type=mime[extname(entry.name)];
+    const type=relative==='vendor/three/LICENSE'?'text/plain; charset=utf-8':mime[extname(entry.name)];
     if(type)assets['/'+relative]=[type,(await readFile(path)).toString('base64')];
   }
 }

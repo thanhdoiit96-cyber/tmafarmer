@@ -31,6 +31,31 @@ const effectStyle={
 
 export function createWorld(root, onInteract, landscape) {
   const canvas=root.querySelector('canvas'), context=canvas.getContext('2d');
+  let renderer3D=null, renderRequest=0, use2D=()=>{};
+  function fallback3D(){
+    renderer3D?.dispose();
+    renderer3D=null;
+    pointer=null;
+    root.dataset.renderMode='2d';
+  }
+  async function setViewMode(mode,onFallback){
+    const request=++renderRequest;
+    if(mode==='2d'){fallback3D();return true;}
+    if(renderer3D)return true;
+    try{
+      const {createWorld3D}=await import('./world-3d.mjs');
+      if(request!==renderRequest)return false;
+      use2D=()=>{fallback3D();onFallback();};
+      renderer3D=createWorld3D(canvas,use2D);
+      if(scene)renderer3D.render();
+      root.dataset.renderMode='3d';
+      pointer=null;
+      return true;
+    }catch{
+      fallback3D();
+      return false;
+    }
+  }
   const nativeScale=pixelViewport.width/size.width;
   let scale=nativeScale;
   canvas.width=pixelViewport.width;
@@ -249,7 +274,9 @@ export function createWorld(root, onInteract, landscape) {
   }
   function pointerLocation(event){
     const bounds=canvas.getBoundingClientRect();
-    return {x:(event.clientX-bounds.left)*view.width/bounds.width,y:(event.clientY-bounds.top)*view.height/bounds.height};
+    const u=(event.clientX-bounds.left)/bounds.width,v=(event.clientY-bounds.top)/bounds.height;
+    const point=renderer3D?renderer3D.pick(u,v):{u,v};
+    return point&&{x:point.u*view.width,y:point.v*view.height};
   }
   function targetAt(px,py){
     return scene.hotspots.reduce((best,p)=>{
@@ -507,6 +534,9 @@ export function createWorld(root, onInteract, landscape) {
       }
       context.restore();
     }
+    if(renderer3D){
+      try{renderer3D.render();}catch{use2D();}
+    }
     drawRadar();
     requestAnimationFrame(frame);
   }
@@ -538,6 +568,7 @@ export function createWorld(root, onInteract, landscape) {
   canvas.addEventListener('click',event=>{
     if(!scene||event.button!==0) return;
     const point=pointerLocation(event);
+    if(!point)return;
     const px=camera.x+point.x,py=camera.y+point.y,target=targetAt(px,py);
     if(target&&distance(target,x,y)<range){routeMarker=null;use(target);}
     else if(walkTo(target?.x??px,target?.y??py,target)){
@@ -600,5 +631,5 @@ export function createWorld(root, onInteract, landscape) {
     c.setTransform(s,0,0,s,0,0);
     atmosphere(c,0,data.weather.id,true,daylight,size);
   }
-  return {sync,particle,approach,position,setPeers,setSpeech,watchHelper,followPlayer,renderDecorPreview,startWork:input=>particle(input,{preview:true})};
+  return {sync,particle,approach,position,setPeers,setSpeech,watchHelper,followPlayer,renderDecorPreview,setViewMode,startWork:input=>particle(input,{preview:true})};
 }
