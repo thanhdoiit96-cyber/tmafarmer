@@ -19,6 +19,9 @@ import {actor, artReady, atmosphere, backgroundOwnsActor, coopForeground, create
 const directions={w:'up',ArrowUp:'up',s:'down',ArrowDown:'down',a:'left',ArrowLeft:'left',d:'right',ArrowRight:'right'};
 const deltas={up:[0,-1],right:[1,0],down:[0,1],left:[-1,0]};
 const distance=(p,x,y)=>Math.hypot(p.x-x,p.y-y);
+const fieldScenery=landscapeFor('field').decor.map(item=>({...item,type:'scenery'}));
+const fieldBuildingSize={house:{w:164,h:120},barn:{w:122,h:96},well:{w:32,h:46}};
+const fieldLayerTypes=new Set(['house','barn','well','workshop','coop','plot']);
 const effectStyle={
   till:['#b68756','#e2b983'],weed:['#638343','#c1bd6d'],water:['#65b9d1','#abe1e7'],plant:['#5eac61','#d1e4a0'],fertilize:['#dcaf56','#f6d795'],
   spray:['#8fbb7f','#cde2ae'],harvest:['#df9b43','#ffe387'],feed:['#bf9a58','#f4d986'],
@@ -32,9 +35,13 @@ const effectStyle={
 export function createWorld(root, onInteract, landscape) {
   const canvas=root.querySelector('canvas'), context=canvas.getContext('2d');
   let renderer3D=null, renderRequest=0, use2D=()=>{};
+  let terrainRevision=0;
+  const layeredField=()=>sceneId==='field'&&Boolean(renderer3D);
   function fallback3D(){
+    const repaint=layeredField();
     renderer3D?.dispose();
     renderer3D=null;
+    if(repaint)paintTerrain();
     pointer=null;
     root.dataset.renderMode='2d';
   }
@@ -47,7 +54,7 @@ export function createWorld(root, onInteract, landscape) {
       if(request!==renderRequest)return false;
       use2D=()=>{fallback3D();onFallback();};
       renderer3D=createWorld3D(canvas,use2D);
-      if(scene)renderer3D.render();
+      if(sceneId==='field')paintTerrain();
       root.dataset.renderMode='3d';
       pointer=null;
       return true;
@@ -102,7 +109,8 @@ export function createWorld(root, onInteract, landscape) {
     terrain.height=Math.ceil(bounds.height*scale);
     ctx.scale(scale,scale);
     ctx.imageSmoothingEnabled=false;
-    grass(ctx,maps[sceneId],sceneId,scene);
+    grass(ctx,maps[sceneId],sceneId,scene,{separateBuildings:layeredField()});
+    terrainRevision++;
   }
   function sizeCanvas(){
     const nextScale=nativeScale;
@@ -276,7 +284,12 @@ export function createWorld(root, onInteract, landscape) {
     const bounds=canvas.getBoundingClientRect();
     const u=(event.clientX-bounds.left)/bounds.width,v=(event.clientY-bounds.top)/bounds.height;
     const point=renderer3D?renderer3D.pick(u,v):{u,v};
-    return point&&{x:point.u*view.width,y:point.v*view.height};
+    return point&&{x:point.u*view.width,y:point.v*view.height,target:point.target};
+  }
+  function pointerTarget(point){
+    const item=point.target;
+    return (item&&scene.hotspots.find(p=>p.type===item.type&&p.x===item.x&&p.index===item.index&&p.y>=item.y&&p.y-item.y<=16))
+      ??targetAt(camera.x+point.x,camera.y+point.y);
   }
   function targetAt(px,py){
     return scene.hotspots.reduce((best,p)=>{
@@ -417,12 +430,15 @@ export function createWorld(root, onInteract, landscape) {
     shiftCamera();
     const {x:cameraX,y:cameraY}=camera;
     const frameX=Math.round(cameraX*scale),frameY=Math.round(cameraY*scale);
-    context.drawImage(terrain,frameX,frameY,canvas.width,canvas.height,0,0,view.width,view.height);
+    const field3D=layeredField();
+    if(field3D)context.clearRect(0,0,view.width,view.height);
+    else context.drawImage(terrain,frameX,frameY,canvas.width,canvas.height,0,0,view.width,view.height);
+    const fieldLayers=field3D?{terrain,terrainRevision,frameX,frameY,cameraX,cameraY,view,objects:[]}:null;
     context.save();context.translate(-cameraX,-cameraY);
     if(sceneId==='market')drawVillageFair(context,snapshot.villageDrive);
     const wind=snapshot.weather.id==='storm'?2.5:snapshot.weather.id==='wind'?1.8:1;
     water(context,scene,ambient,wind);
-    const hovered=pointer?targetAt(cameraX+pointer.x,cameraY+pointer.y):null;
+    const hovered=pointer?pointerTarget(pointer):null;
     const highlight=hovered??active;
     if(highlight&&highlight.type!=='plot'&&highlight.type!=='exit'){
       drawMapPointer(context,highlight.x,highlight.y-2,ambient,{opacity:hovered?1:.68});
@@ -465,16 +481,22 @@ export function createWorld(root, onInteract, landscape) {
     const fair=snapshot.villageDrive;
     const visitors=fair?.version===3?marketShoppers.slice(0,fair.completed?3:fair.stalls.some(s=>s.credit>0)?2:1):marketShoppers;
     const shoppers=sceneId==='market'?visitors.map(shopper=>({...marketShopperPose(shopper,ambient,reduce.matches),type:'market-shopper'})):[];
-    const sprites=[...scene.actors.filter(item=>!backgroundOwnsActor(sceneId,item.type)).map(item=>item.type==='yard-pet'?{...item,...yardPetPose(item.species,ambient,reduce.matches)}:item),...shoppers,...scenery,...peers.values(),player,...(helper?[helper]:[])].sort((a,b)=>a.y-b.y);
+    const sceneScenery=field3D?fieldScenery:scenery;
+    const sprites=[...scene.actors.filter(item=>field3D||!backgroundOwnsActor(sceneId,item.type)).map(item=>item.type==='yard-pet'?{...item,...yardPetPose(item.species,ambient,reduce.matches)}:item),...shoppers,...sceneScenery,...peers.values(),player,...(helper?[helper]:[])].sort((a,b)=>a.y-b.y);
     const gameNow=snapshot.now+Math.floor((now-observedAt)/1000);
     const daylight=Math.max(0,Math.min(1,1-(snapshot.dayEnds-gameNow)/snapshot.dayLength));
     const cast=snapshot.me.fishing?.cast;
     const fishingHere=cast&&cast.expires>=gameNow&&(sceneId==='lake'&&cast.source==='public'||sceneId==='visit'&&cast.source==='pond'&&cast.target===currentVisit);
     const dock=fishingDock??(fishingHere&&nearestFishingDock(cast.index));
     for(const a of sprites) {
-      const reach=a.type==='fence-front'?a.area.w/2+4:75;
-      if(a.x<cameraX-reach||a.y<cameraY-28||a.x>cameraX+view.width+reach||a.y>cameraY+view.height+95)continue;
-      if(a.type==='player'){
+      const visualSize=field3D?fieldBuildingSize[a.type]??a:null;
+      const reach=a.type==='fence-front'?a.area.w/2+4:Math.max(75,(visualSize?.w??0)/2+12);
+      if(a.x<cameraX-reach||a.y<cameraY-28||a.x>cameraX+view.width+reach||a.y>cameraY+view.height+Math.max(95,visualSize?.h??0))continue;
+      const isPlanting=a.type==='plot'&&a.index===posePlot&&pose==='plant'&&!reduce.matches&&now-poseStarted<380;
+      if(field3D&&fieldLayerTypes.has(a.type)){
+        const visual=a.type==='plot'?a:{...a,...fieldBuildingSize[a.type],groundAnchored:true};
+        fieldLayers.objects.push({item:visual,paint:c=>actor(c,isPlanting?{...visual,data:null}:visual,ambient,snapshot)});
+      }else if(a.type==='player'){
         const shore=!walking&&sceneId==='lake'&&snapshot.me.shoreJob&&gameNow-snapshot.me.shoreJob.lastAt<=shoreWork.pulseGap&&Math.hypot(x-shoreWork.x,y-shoreWork.y)<=range;
         const elapsed=shore?ambient%actionPoseSeconds.till:previewPose&&previewPose.started===poseStarted?((now-poseStarted)/1000)%(actionPoseSeconds[pose]??.75):(now-poseStarted)/1000;
         const action=shore?'till':!walking&&elapsed<(actionPoseSeconds[pose]??.75)?pose:'';
@@ -494,7 +516,7 @@ export function createWorld(root, onInteract, landscape) {
       } else if(a.type==='scenery')landscapeEntity(context,a,ambient,daylight);
       else if(a.type==='garden-decor')drawGardenDecor(context,a,daylight);
       else if(a.type==='garden-helper')drawGardenHelper(context,a,a.plot===undefined?null:plotPosition(a.plot),reduce.matches);
-      else if(a.type==='plot'&&a.index===posePlot&&pose==='plant'&&!reduce.matches&&now-poseStarted<380)
+      else if(isPlanting)
         actor(context,{...a,data:null},ambient,snapshot);
       else actor(context,a.type==='neighbor'?{...a,selected:(pending?.id===a.id||active?.id===a.id)}:a,ambient,snapshot);
     }
@@ -535,7 +557,7 @@ export function createWorld(root, onInteract, landscape) {
       context.restore();
     }
     if(renderer3D){
-      try{renderer3D.render();}catch{use2D();}
+      try{renderer3D.render(fieldLayers);}catch{use2D();}
     }
     drawRadar();
     requestAnimationFrame(frame);
@@ -569,7 +591,7 @@ export function createWorld(root, onInteract, landscape) {
     if(!scene||event.button!==0) return;
     const point=pointerLocation(event);
     if(!point)return;
-    const px=camera.x+point.x,py=camera.y+point.y,target=targetAt(px,py);
+    const px=camera.x+point.x,py=camera.y+point.y,target=pointerTarget(point);
     if(target&&distance(target,x,y)<range){routeMarker=null;use(target);}
     else if(walkTo(target?.x??px,target?.y??py,target)){
       const [x,y]=waypoints.at(-1);

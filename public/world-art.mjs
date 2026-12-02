@@ -683,9 +683,9 @@ function workshopFloor(c){
   box(c,'#825b3b',211,265,58,23,2);
   box(c,'#bb9360',214,267,52,3,1);
 }
-export function grass(c,scene,kind,features){
+export function grass(c,scene,kind,features,{separateBuildings=false}={}){
   const {width,height}=scene.bounds??size;
-  if(sceneBackground(c,kind,width,height)){
+  if(!separateBuildings&&sceneBackground(c,kind,width,height)){
     for(const area of features.ground)if(area.type==='lot')drawLot(c,area);
     // The main pond is painted into the plate; expansion ponds are dynamic.
     for(const area of features.water)if(area.y>=365)pond(c,area);
@@ -1179,7 +1179,7 @@ function pixelSceneBuilding(c,a){
   const {x,y,type,style=''}=a;
   const width=type==='market'?a.w:type==='coop'?a.w*.78:type==='well'?a.w*1.05:type==='pavilion'?a.w:a.w;
   const height=type==='market'?width*.72:type==='coop'?width*.70:type==='well'?width*1.35:type==='pavilion'?width*.78:width*.78;
-  c.save();c.translate(snapPixel(x),snapPixel(y));c.scale(width/64,height/52);
+  c.save();c.translate(snapPixel(x),snapPixel(a.groundAnchored?y-height:y));c.scale(width/64,height/52);
   const p=(color,px,py,pw,ph)=>{c.fillStyle=color;c.fillRect(px,py,pw,ph);};
   const linePx=(color,px,py,pw,ph)=>p(color,px,py,pw,ph);
   const roof=style==='red'?'#b9563e':style==='green'?'#62805b':style==='gold'?'#c7954f':type==='coop'?'#bc8b4e':'#994d3b';

@@ -15,6 +15,8 @@ import {coopPage} from './coop-view.mjs';
 import {cropImpacts} from './crop-impact.mjs';
 import {animalImpacts,animalOutlook,pondOutlook} from './husbandry-outlook.mjs';
 import {lakeSpecies,fishBookComplete} from './lake-social.mjs';
+import {isLakeGameAction,lakeGames} from './lake-games.mjs';
+import {incomingLakeGames,inviteForm,lakeLobby,lakeMatchBody,lakeOffer} from './lake-games-view.mjs';
 import {lakeElder,lakeElderGreeting,lakeElderVoice} from './lake-elder.mjs';
 import {prankActive,prankUnlocked} from './prank.mjs';
 import {gardenHelperActions,gardenHelperLimit,gardenHelperName} from './garden-helper.mjs';
@@ -67,6 +69,7 @@ let accountSession=store.read(accountKey);
 let demo;
 let state, tab='field', selected=0, neighborId, busy=false, inviteCode='';
 let lakeTab='fishing',helpPage=0,prankPage=0,lastShorePulse=0;
+let lakeGamePage=0,seenLakeInvites=new Set(),lakeInviteSession;
 let visitPane='take',visitSource='garden',visitTakePage=0;
 let revision=-1, receivedAt=Date.now(), villagePage=0, panel='area', orderPane='village', marketPane='orders', pondTab=0, selectedLot=0, plotGroup=-1, visitPond=0, baseDecorOpen=false, showTomorrow=false;
 const areaIcons={field:'leaf',home:'home',workshop:'build',coop:'coop',market:'market',neighbors:'users',lake:'fish'};
@@ -195,6 +198,15 @@ let visitKey='',returnBaseline=null,visitInMemory=null,initialScreenReady=false;
 function setState(next) {
   state=next;
   receivedAt=Date.now();
+  if(lakeInviteSession!==session){seenLakeInvites=new Set();lakeInviteSession=session;}
+  const invitations=incomingLakeGames(next);
+  seenLakeInvites=new Set(invitations.map(invitation=>invitation.id).filter(id=>seenLakeInvites.has(id)));
+  for(const invitation of invitations){
+    if(seenLakeInvites.has(invitation.id)||document.hidden)continue;
+    seenLakeInvites.add(invitation.id);
+    showToast(invitation.name+' mời chơi '+lakeGames[invitation.game].name+'. Xem tại Ao làng.');
+  }
+  syncLakeGameDialog();
   const key=visitStorageKey(next,session);
   if(key!==visitKey){if(dialog.open&&dialog.classList.contains('return-popup'))dialog.close();visitKey=key;returnBaseline=null;visitInMemory=null;}
   if(!document.hidden){
@@ -778,8 +790,10 @@ function fishingControls(source,now,{target,index,allowed=true}={}){
 }
 function renderLake(farm,now){
   const head='<div class="lake-heading"><div><h2>Ao làng</h2><span class="care-note">Bến nước chung của làng</span></div>'+btn('Gặp Ông Sáu','data-lake-elder','subtle')+'</div>';
-  const tabs='<div class="stock-tabs lake-tabs" aria-label="Hoạt động Ao làng">'+[['fishing','Bến câu'],['shore','Ven ao'],['book','Sổ cá']].map(([key,label])=>btn(label,'data-lake-tab="'+key+'" aria-pressed="'+(lakeTab===key)+'"',lakeTab===key?'primary':'subtle')).join('')+'</div>';
+  const invites=incomingLakeGames(state).length;
+  const tabs='<div class="stock-tabs lake-tabs" aria-label="Hoạt động Ao làng">'+[['fishing','Bến câu'],['shore','Ven ao'],['book','Sổ cá'],['games','Trò chơi'+(invites?' <span class="badge">'+invites+'</span>':'')]].map(([key,label])=>btn(label,'data-lake-tab="'+key+'" aria-pressed="'+(lakeTab===key)+'"',lakeTab===key?'primary':'subtle')).join('')+'</div>';
   const wrap=body=>'<section class="lake-panel">'+head+tabs+body+'</section>';
+  if(lakeTab==='games')return wrap(lakeLobby({online:!!session,state,btn,escape,page:lakeGamePage}));
   if(lakeTab==='shore'){
     const job=farm.shoreJob,daily=farm.lakeDaily??{},marks=farm.lakeMarks??0;
     const reason=daily.worked?'Đã hoàn thành hôm nay':farm.xp<25?'Mở ở nông trại cấp 2':marks>4?'Đổi bớt dấu trước khi nhận thêm':'10 giây · Nhận 2 dấu · 1 lần/ngày';
@@ -1498,7 +1512,10 @@ function focusKey(element) {
 }
 function areaButtons(farm) {
   return farmNavigation(farm,{tab,panel,visiting:!!neighborId}).map(entry=>
-    '<button type="button" '+(entry.panel?'data-nav-panel="'+entry.panel+'"':'data-tab="'+entry.area+'"')+' class="'+(entry.active?'active':'')+'" aria-label="'+entry.label+'" title="'+entry.label+'"'+(entry.active?' aria-current="page"':'')+'>'+icon(entry.icon)+'<span class="nav-label">'+entry.label+'</span></button>').join('');
+    {
+      const invites=entry.area==='lake'?incomingLakeGames(state).length:0;
+      return '<button type="button" '+(entry.panel?'data-nav-panel="'+entry.panel+'"':'data-tab="'+entry.area+'"')+' class="'+(entry.active?'active':'')+'" aria-label="'+entry.label+(invites?' · '+invites+' lời mời':'')+'" title="'+entry.label+'"'+(entry.active?' aria-current="page"':'')+'>'+icon(entry.icon)+'<span class="nav-label">'+entry.label+'</span>'+(invites?'<span class="badge">'+invites+'</span>':'')+'</button>';
+    }).join('');
 }
 function render(arrival) {
   if(!state||composingMarketSearch) return;
@@ -1595,6 +1612,7 @@ function render(arrival) {
 }
 function goTo(area,arrival,targetPanel='area') {
   if(landscape.matches)setPanelOpen(false);
+  if(area==='lake'&&(incomingLakeGames(state).length||state?.lakeGames?.some(match=>match.status==='play')))lakeTab='games';
   tab=area; neighborId=null; panel=targetPanel; render(arrival);
 }
 function recoveryArrival(key,operation){
@@ -1728,6 +1746,8 @@ function interactWithWorld(target) {
 }
 function modal(title,html) {
   delete dialog.dataset.adoptionLot;
+  delete dialog.dataset.lakeMatch;
+  delete dialog.dataset.lakeStamp;
   recoveryKey=null;recoveryStamp='';
   delete dialog.dataset.recovery;
   dialog.classList.remove('game-management','return-popup','farm-book-dialog','hire-dialog','recovery-dialog','decor-book-dialog','decor-preview-dialog','memory-dialog');
@@ -1735,6 +1755,56 @@ function modal(title,html) {
   hideStockTooltip();
   dialog.innerHTML='<div class="row"><h2>'+title+'</h2>'+btn('✕','data-close aria-label="Đóng"','subtle')+'</div>'+html;
   if(!dialog.open) dialog.showModal();
+}
+const findLakeMatch=id=>state?.lakeGames?.find(match=>match.id===id);
+const lakeStamp=match=>match.status+':'+(match.move??0);
+function showLakeGame(match,view='board',detail){
+  if(!match)return;
+  const title=lakeGames[match.game].name;
+  const action=(label,key,attrs='',style='subtle')=>btn(label,'data-lake-game="'+key+'" data-match="'+match.id+'" '+attrs,style);
+  if(view==='forfeit'){
+    modal('Bỏ trận '+title,'<p>Bạn sẽ xử thua và mất '+match.stake+' xu đã cược.</p><div class="actions">'+action('Quay lại bàn','open')+action('Xác nhận bỏ trận','forfeit','','danger')+'</div><p id="dialog-error" role="status"></p>');
+  }else if(view==='pit'){
+    modal(title,'<p>Chọn hướng rải quân từ ô '+detail+'.</p><div class="actions">'+
+      action('Theo chiều kim đồng hồ','move','data-index="'+detail+'" data-direction="1"','primary')+
+      action('Ngược chiều kim đồng hồ','move','data-index="'+detail+'" data-direction="-1"')+
+      action('Quay lại bàn','open')+'</div><p id="dialog-error" role="status"></p>');
+  }else if(match.status==='invite')modal('Lời mời · '+title,lakeOffer(match,btn,escape));
+  else modal(title,lakeMatchBody(match,btn,escape));
+  dialog.dataset.lakeMatch=match.id;
+  dialog.dataset.lakeStamp=lakeStamp(match);
+  for(const node of dialog.querySelectorAll('[data-until]'))node.textContent=duration(Number(node.dataset.until)-currentTime());
+}
+function syncLakeGameDialog(){
+  if(!dialog.open||!dialog.dataset.lakeMatch)return;
+  const match=findLakeMatch(dialog.dataset.lakeMatch);
+  if(!match){modal('Lời mời đã đóng','<p>Lời mời đã hết hạn hoặc đã được xử lý.</p>');return;}
+  if(lakeStamp(match)!==dialog.dataset.lakeStamp)showLakeGame(match);
+}
+async function handleLakeGameButton(data){
+  if(data.lakeGame==='invite'){
+    if(session&&tab==='lake')modal('Mời chơi ở Ao làng',inviteForm(state,escape));
+    return;
+  }
+  const match=findLakeMatch(data.match);
+  if(!match)return;
+  const command=data.lakeGame;
+  if(command==='open'||command==='offer'){showLakeGame(match);return;}
+  if(command==='pit'){showLakeGame(match,'pit',Number(data.index));return;}
+  if(command==='confirmForfeit'){showLakeGame(match,'forfeit');return;}
+  const action={accept:'lakeAccept',decline:'lakeDecline',move:'lakeMove',pass:'lakeMove',forfeit:'lakeForfeit'}[command];
+  if(!action)return;
+  const input={action,target:match.id,move:match.move};
+  if(command==='move'){
+    input.index=Number(data.index);
+    if(data.direction)input.source=data.direction;
+  }
+  if(command==='pass')input.item='pass';
+  const fromDialog=dialog.dataset.lakeMatch===match.id;
+  if(await perform(input)){
+    if(command==='decline'&&fromDialog&&dialog.open)dialog.close();
+    else if(command!=='decline')showLakeGame(findLakeMatch(match.id));
+  }
 }
 function showLakeElder(){
   if(tab!=='lake'||neighborId)return;
@@ -1879,10 +1949,12 @@ async function perform(input,operation) {
   let updateAfter=false,outcome='cancelled',endPreview;
   try {
     let message;
-    const located=needsPlayerLocation(input.action)||input.action==='villageGoods'&&!!input.stallId;
+      const lakePresence=['lakeInvite','lakeAccept'].includes(input.action);
+      const located=lakePresence||needsPlayerLocation(input.action)||input.action==='villageGoods'&&!!input.stallId;
     const checkLocation=pose=>{
       const blocked=locationBlock(input,pose);
       if(blocked)throw new GameError(blocked);
+      if(lakePresence&&(actionTab!=='lake'||actionNeighbor))throw new GameError('Hãy ra Ao làng để chơi.');
     };
     if(located)checkLocation();
     if(feedback)endPreview=world.startWork(input);
@@ -1927,16 +1999,16 @@ async function perform(input,operation) {
     feedback?.stage('render');
     render();
     feedback?.stage('rendered');
-    if(!['removeMember','villageGoods','hireGardenHelper'].includes(input.action)&&tab===actionTab&&neighborId===actionNeighbor){
+    if(!isLakeGameAction(input.action)&&!['removeMember','villageGoods','hireGardenHelper'].includes(input.action)&&tab===actionTab&&neighborId===actionNeighbor){
       const reel=input.action==='reel';
       const caught=reel&&[previousFarm.fishing.cast?.item,'minnow','tilapia','goldenCarp'].some(key=>key&&(state.me.inventory[key]??0)>(previousFarm.inventory[key]??0));
       world.particle(input,{cast:reel?previousFarm.fishing.cast:state.me.fishing.cast,caught,effectsOnly:!!endPreview});
     }
-    if(input.action!=='shoreTick'||!state.me.shoreJob)showToast(message);
+    if(input.action!=='lakeMove'&&(input.action!=='shoreTick'||!state.me.shoreJob))showToast(message);
     outcome='success';return true;
   } catch(error) {
     outcome='failed';
-    updateAfter=error.status===401||['order','villageGoods','villageFund','sell','till','plant','hireGardenHelper','upgradeGarden','upgradeParcelCoop','moveAnimal','sellAnimal','placeGardenDecor','stowGardenDecor','arrangeGardenDecor','removeMember'].includes(input.action);
+    updateAfter=error.status===401||isLakeGameAction(input.action)||['order','villageGoods','villageFund','sell','till','plant','hireGardenHelper','upgradeGarden','upgradeParcelCoop','moveAnimal','sellAnimal','placeGardenDecor','stowGardenDecor','arrangeGardenDecor','removeMember'].includes(input.action);
     const message=error instanceof GameError||error instanceof Error?error.message:'Không thể thực hiện thao tác.';
     showToast(message,true);
     const inline=$('#dialog-error');
@@ -1961,9 +2033,16 @@ async function refresh(initial=false) {
     if(credentials!==session||result.revision<revision) return;
     revision=result.revision;
     setState(result.state);
+    const connection=dialog.querySelector('[data-lake-connection]');
+    if(connection)connection.hidden=true;
     render();
   } catch(error) {
     if(credentials!==session) return;
+    const connection=dialog.querySelector('[data-lake-connection]');
+    if(connection){
+      connection.hidden=false;
+      connection.textContent='Đang kết nối lại. Thời gian lượt vẫn tiếp tục.';
+    }
     if(error.status===401||error.status===404) {
       if(store.read(previousKey)?.token===credentials.token) store.write(previousKey,null);
       session=null;
@@ -2039,6 +2118,8 @@ document.addEventListener('click',async e=>{
   if(!el) return;
   const d=el.dataset;
   if(busy&&el.closest('.farm-book-dialog')&&!('close' in d))return;
+  if('lakeGame' in d){await handleLakeGameButton(d);return;}
+  if('lakeGamePage' in d){lakeGamePage=Number(d.lakeGamePage);render();return;}
   if('animalGroup' in d){
     if(!state||busy||!['open','locked'].includes(d.animalGroup))return;
     animalGroup=d.animalGroup;animalPage=0;if(!refreshAdoptionPicker()){render();reveal('.animal-picker');}
@@ -2409,6 +2490,19 @@ document.addEventListener('compositionend',event=>{
   updateMarketSearch(event);
 });
 document.addEventListener('input',updateMarketSearch);
+dialog.addEventListener('keydown',event=>{
+  const cell=event.target.closest('.lake-caro button');
+  const offsets={ArrowLeft:[0,-1],ArrowRight:[0,1],ArrowUp:[-1,0],ArrowDown:[1,0]};
+  const offset=offsets[event.key];
+  if(!cell||!offset)return;
+  event.preventDefault();
+  const index=Number(cell.dataset.index),[dr,dc]=offset;
+  for(let r=Math.floor(index/13)+dr,c=index%13+dc;r>=0&&r<13&&c>=0&&c<13;r+=dr,c+=dc){
+    const next=cell.parentElement.querySelector('[data-index="'+(r*13+c)+'"]:enabled');
+    if(!next)continue;
+    cell.tabIndex=-1;next.tabIndex=0;next.focus();break;
+  }
+});
 dialog.addEventListener('input',event=>{
   const slider=event.target;
   if(!slider.matches('[data-music-volume]'))return;
@@ -2440,7 +2534,17 @@ dialog.addEventListener('submit',async e=>{
   const button=form.querySelector('button[type="submit"], button:not([type])');
   button.disabled=true;
   const mode=form.dataset.form;
-  if(mode==='join') {
+  if(mode==='lakeInvite'){
+    if(await perform({action:mode,target:values.target,item:values.item,amount:Number(values.amount)})&&form.isConnected)dialog.close();
+  }else if(mode==='lakeCards'){
+    const match=findLakeMatch(form.dataset.match);
+    const cards=new FormData(form).getAll('card');
+    if(!cards.length){
+      form.parentElement.querySelector('#dialog-error').textContent='Chọn ít nhất một lá bài.';
+    }else if(match&&await perform({action:'lakeMove',target:match.id,move:match.move,item:cards.join(',')})){
+      showLakeGame(findLakeMatch(match.id));
+    }
+  }else if(mode==='join') {
     busy=true;
     try {
       const result=await api('join',values,accountSession);
@@ -2549,7 +2653,14 @@ setInterval(()=>{
   document.querySelectorAll('[data-until]').forEach(node=>node.textContent=duration(Number(node.dataset.until)-now));
   document.querySelectorAll('[data-clock]').forEach(node=>node.textContent=duration((node.dataset.clock==='day'?state.dayEnds:state.next)-now));
 },1000);
-setInterval(()=>{ if(!document.hidden) refresh(); },4000);
+const playingLakeGame=()=>session&&state?.lakeGames?.some(match=>match.status==='play');
+setInterval(()=>{if(!document.hidden&&!playingLakeGame())void refresh();},4000);
+let lakePolling=false;
+setInterval(async()=>{
+  if(document.hidden||busy||lakePolling||!playingLakeGame())return;
+  lakePolling=true;
+  try{await refresh();}finally{lakePolling=false;}
+},1250);
 setInterval(()=>{
   if(!state?.me.shoreJob||busy)return;
   const away=document.hidden||tab!=='lake'||world.position().walking||locationBlock({action:'shoreTick'});

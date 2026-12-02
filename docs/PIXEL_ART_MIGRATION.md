@@ -1,5 +1,13 @@
 # Kế hoạch chuyển đổi Pixel Art
 
+### Vườn nhà trong chế độ 3D thử nghiệm
+
+Three.js dựng nền cỏ, đường và ao từ các lớp địa hình hiện có. Luống dùng
+mesh đất nổi với texture theo trạng thái canh tác. Nhà, kho, giếng, xưởng và
+mái che dùng sprite sẵn có trên các mặt nghiêng riêng. Raycast chuyển điểm
+bấm thành ô trồng hoặc điểm tương tác vốn có của bản đồ. Chế độ 2D vẫn dùng
+ảnh nền đã duyệt. Mô hình GLB nằm ở bước tiếp theo.
+
 ### 27/11/2026 — Hiên nhà ba miền
 
 P3.1 đã duyệt, bổ sung Bắc–Trung–Nam và vùng cản. Xuất `lotus-porch-v1.png` alpha 224×144, 12 frame 56×48 từ master riêng; giữ atlas cũ. Chậu, đèn, bàn trà và họa tiết trụ dùng cùng nguồn trong Canvas/danh mục. Chi tiết, ảnh và kiểm chứng tại [runtime V1](LOTUS_PORCH_RUNTIME_V1.md). 233 kiểm thử, build và audit tài nguyên đạt; chưa deploy.

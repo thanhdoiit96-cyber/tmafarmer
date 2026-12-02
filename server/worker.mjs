@@ -1,4 +1,5 @@
 import {recentSeconds,sceneKey,social} from './social.mjs';
+import {advanceLakeGames,isLakeGameAction,lakeGameView,playLakeGame} from './engine.mjs';
 import {advanceGardenHelpers, advanceVillage, advanceVillageDrive, apply, avatars, dayAt, GameError, has, hasVillageProject, needsPlayerLocation, newFarm, newRoom, playerLocationBlock, snapshot, startLivestockClock, startSoilClock, startVillageSecurity, unixNow, upgradeCalendar, villageOwner} from './engine.mjs';
 
 const reply=(value,status=200)=>new Response(JSON.stringify(value),{
@@ -261,19 +262,20 @@ async function handleFarmRequest(request,env,metrics) {
         const farm=state.farms[id];
         // Old account links did not require proof of control over the guest farm.
         const canManageMembers=superAdmin||(id===villageOwner(state)&&(!accountSession||state.ownerAccountId===accountSession.account_id));
-        const view=()=>({...snapshot(state,farm,time),canManageMembers});
+        const view=()=>({...snapshot(state,farm,time),canManageMembers,lakeGames:lakeGameView(state,id)});
         if(input?.action==='removeMember'&&!canManageMembers) return reply({error:'Chỉ chủ làng hoặc super admin mới có thể mời thành viên ra.'},403);
         const calendarUpdated=upgradeCalendar(state,time);
         const securityStarted=startVillageSecurity(state,dayAt(state,time));
         const soilStarted=startSoilClock(state,time);
         const livestockStarted=startLivestockClock(state,time);
         const driveUpdated=advanceVillageDrive(state,time,{fairEnabled:env.VILLAGE_FAIR_ENABLED===true||env.VILLAGE_FAIR_ENABLED==='true'});
+        const lakeUpdated=advanceLakeGames(state,time);
         const prior=input&&farm.recent.find(r=>r.id===input.requestId);
         if(!input||prior) {
           const jobsUpdated=advanceGardenHelpers(state,time);
           const promoted=advanceVillage(state,dayAt(state,time));
           const payload=prior?{message:prior.message}:{};
-          if(!calendarUpdated&&!promoted&&!securityStarted&&!soilStarted&&!livestockStarted&&!driveUpdated&&!jobsUpdated)return reply({...payload,state:view(),revision:row.revision});
+          if(!calendarUpdated&&!promoted&&!securityStarted&&!soilStarted&&!livestockStarted&&!driveUpdated&&!jobsUpdated&&!lakeUpdated)return reply({...payload,state:view(),revision:row.revision});
           const migrated=await save(db,code,row.revision,state);
           if(migrated.meta.changes===1)return reply({...payload,state:view(),revision:row.revision+1});
           continue;
@@ -287,7 +289,17 @@ async function handleFarmRequest(request,env,metrics) {
           const blocked=playerLocationBlock(input,area,here,hasVillageProject(state,'well'));
           if(blocked)throw new GameError(blocked);
         }
-        const message=apply(state,id,input,time,catchRoll,{area,superAdmin});
+        let message;
+        if(isLakeGameAction(input.action)){
+          const nearLake=['lakeInvite','lakeAccept'].includes(input.action)
+            ?await db.prepare('SELECT scene,x,y,walking FROM farm_presence WHERE room=? AND player=? AND seen>=?')
+              .bind(code,id,time-recentSeconds).first()
+            :null;
+          message=playLakeGame(state,id,input,time,{nearLake:nearLake?.scene==='lake',ErrorType:GameError});
+        }else{
+          message=apply(state,id,input,time,catchRoll,{area,superAdmin});
+          if(input.action==='removeMember')advanceLakeGames(state,time);
+        }
         farm.recent.push({id:input.requestId,message});
         farm.recent=farm.recent.slice(-64);
         const result=await save(db,code,row.revision,state);

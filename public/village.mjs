@@ -44,6 +44,7 @@ export function advanceVillage(room,day){
   if(!goal||!village.built.includes(goal.id)||village.income<goal.income||village.orders<goal.orders||
      villageTheftsToday(room,day)>goal.theft||peaceStreak(room,village,day,goal)<goal.peaceDays)return false;
   village.level++;
+  fundProject(village);
   return true;
 }
 
@@ -59,6 +60,21 @@ export function recordVillageTheft(room,day){
   village.thefts[day]=(village.thefts[day]??0)+1;
 }
 
+function fundProject(village){
+  const project=milestones[village.level];
+  if(project&&village.fund>=project.cost&&!village.built.includes(project.id)){
+    village.fund-=project.cost;
+    village.built.push(project.id);
+  }
+}
+
+export function creditVillageFund(room,amount){
+  if(!amount)return;
+  const village=villageFor(room);
+  village.fund+=amount;
+  fundProject(village);
+}
+
 export function contributeVillage(room,farm,item,amount){
   const village=villageAt(room), project=milestones[village.level];
   if(!project||project.id!==item||village.built.includes(item))return {error:'Dự án này đã kết thúc. Hãy xem dự án hiện tại.'};
@@ -66,9 +82,7 @@ export function contributeVillage(room,farm,item,amount){
   if(farm.coins<amount)return {error:'Bạn chưa đủ xu để góp.'};
   room.village=village;
   farm.coins-=amount;
-  village.fund+=amount;
-  if(village.fund<project.cost)return {message:'Đã góp '+amount+' xu cho '+project.name+'.'};
-  village.fund=0;
-  village.built.push(project.id);
+  creditVillageFund(room,amount);
+  if(!village.built.includes(item))return {message:'Đã góp '+amount+' xu cho '+project.name+'.'};
   return {message:'Đã góp '+amount+' xu. Hoàn thành '+project.name+'!'};
 }
