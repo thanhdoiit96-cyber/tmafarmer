@@ -1769,8 +1769,6 @@ function showLakeGame(match,view='board',detail){
   const action=(label,key,attrs='',style='subtle')=>btn(label,'data-lake-game="'+key+'" data-match="'+match.id+'" '+attrs,style);
   if(view==='leave'){
     modal('Rời phòng','<p>'+(match.status==='play'?'Bạn sẽ bị xử thua và mất '+match.stake+' xu đã cược.':'Phòng sẽ đóng cho cả hai người.')+'</p><div class="actions">'+action('Quay lại phòng','open')+action('Xác nhận rời phòng','leave','','danger')+'</div><p id="dialog-error" role="status"></p>');
-  }else if(view==='propose'){
-    modal('Chọn trò cho ván tiếp',inviteForm(state,escape,match));
   }else if(view==='pit'){
     modal(title,'<p>Chọn hướng rải quân từ ô '+detail+'.</p><div class="actions">'+
       action('Theo chiều kim đồng hồ','move','data-index="'+detail+'" data-direction="1"','primary')+
@@ -1786,7 +1784,31 @@ function syncLakeGameDialog(){
   if(!dialog.open||!dialog.dataset.lakeMatch)return;
   const match=findLakeMatch(dialog.dataset.lakeMatch);
   if(!match){modal('Lời mời đã đóng','<p>Lời mời đã hết hạn hoặc đã được xử lý.</p>');return;}
-  if(lakeStamp(match)!==dialog.dataset.lakeStamp)showLakeGame(match);
+  if(lakeStamp(match)===dialog.dataset.lakeStamp)return;
+  const settings=dialog.querySelector('[data-form="lakePropose"]');
+  const draft=settings&&[settings.elements.namedItem('item').value,settings.elements.amount.value];
+  const sameTurn=dialog.dataset.lakeStamp.split(':')[1]===String(match.move);
+  const cards=sameTurn?Array.from(dialog.querySelectorAll('[name="card"]:checked'),card=>card.value):[];
+  const focused=document.activeElement;
+  const settingFocus=settings?.contains(focused)?focused.name:null;
+  const scrollTop=dialog.scrollTop;
+  showLakeGame(match);
+  const next=dialog.querySelector('[data-form="lakePropose"]');
+  if(next&&draft&&next.dataset.currentGame===settings.dataset.currentGame&&next.dataset.currentStake===settings.dataset.currentStake){
+    next.elements.namedItem('item').value=draft[0];
+    next.elements.amount.value=draft[1];
+    updateLakeRoundSubmit(next);
+    if(settingFocus)next.elements.namedItem(settingFocus)?.focus({preventScroll:true});
+  }
+  for(const card of dialog.querySelectorAll('[name="card"]:enabled'))card.checked=cards.includes(card.value);
+  if(match.status==='play'||settingFocus)dialog.scrollTop=scrollTop;
+}
+function updateLakeRoundSubmit(form){
+  const amount=form.elements.amount;
+  const button=form.querySelector('button[type="submit"]');
+  const unchanged=form.elements.namedItem('item').value===form.dataset.currentGame&&amount.value===form.dataset.currentStake;
+  button.disabled=!amount.selectedOptions.length||amount.selectedOptions[0].disabled;
+  button.textContent=form.dataset.playing==='false'&&unchanged?'Chơi tiếp':'Đề xuất ván sau';
 }
 async function handleLakeGameButton(data){
   if(data.lakeGame==='notice'){
@@ -1804,7 +1826,6 @@ async function handleLakeGameButton(data){
   if(command==='open'||command==='offer'){showLakeGame(match);return;}
   if(command==='pit'){showLakeGame(match,'pit',Number(data.index));return;}
   if(command==='confirmLeave'){showLakeGame(match,'leave');return;}
-  if(command==='propose'){showLakeGame(match,'propose');return;}
   const action={accept:'lakeAccept',decline:'lakeDecline',move:'lakeMove',pass:'lakeMove',leave:'lakeLeave',ready:'lakeReady',cancelRound:'lakeCancelRound'}[command];
   if(!action)return;
   const input={action,target:match.id,move:match.move};
@@ -2566,6 +2587,7 @@ dialog.addEventListener('input',event=>{
   if(event.target.id==='buy-quantity')updateBuyTotal(event.target);
 });
 dialog.addEventListener('change',event=>{
+  if(event.target.form?.dataset.form==='lakePropose')updateLakeRoundSubmit(event.target.form);
   if(event.target.matches('[data-porch-theme]')){porchDraft=event.target.value;showGardenDecor(true);}
   if(event.target.matches('[data-form="placeGardenDecor"] select[name="target"]'))updateDecorPreview();
   if(!event.target.matches('[data-garden-plot],[data-harvest-mode]'))return;
@@ -2595,7 +2617,7 @@ dialog.addEventListener('submit',async e=>{
     const match=findLakeMatch(form.dataset.match);
     const cards=new FormData(form).getAll('card');
     if(!cards.length){
-      form.parentElement.querySelector('#dialog-error').textContent='Chọn ít nhất một lá bài.';
+      dialog.querySelector('#dialog-error').textContent='Chọn ít nhất một lá bài.';
     }else if(match&&await perform({action:'lakeMove',target:match.id,move:match.move,item:cards.join(',')})){
       if(!dialog.dataset.lakeMatch)showLakeGame(findLakeMatch(match.id));
     }

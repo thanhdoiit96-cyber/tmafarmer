@@ -209,6 +209,11 @@ button.lake-alert{cursor:pointer;pointer-events:auto}
 .lake-table-layout{display:grid;gap:8px}
 .lake-table-info,.lake-table-board{min-width:0}
 .lake-table-info>.row{flex-wrap:wrap;gap:4px;margin-bottom:5px}
+.lake-round-settings{margin-top:9px;padding:8px;border:1px solid #c6ac79;border-radius:8px;background:#f2e4c6}
+.lake-round-settings h3{font-size:14px;margin:0 0 5px}
+.lake-round-settings form{margin:0;gap:6px}
+.lake-round-fields{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:6px}
+.lake-round-fields select{width:100%;min-width:0;text-overflow:ellipsis}
 @media (orientation:landscape) and (max-height:480px){
   .lake-table-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.65fr)}
   .lake-table-info p,.lake-table-board p{margin-block:4px}

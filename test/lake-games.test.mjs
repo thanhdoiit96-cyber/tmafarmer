@@ -90,12 +90,16 @@ test('a room survives results, changes games only after the other seat confirms 
   const {room,match,time}=matchFor('caro');
   const act=(side,action,fields={})=>playLakeGame(room,side,request(action,{target:match.id,...fields}),time,{random:()=>0});
   const firstId=match.id;
+  act('a','lakePropose',{item:'bau',amount:20});
+  const proposal=match.proposal.id;
+  assert.equal(match.game,'caro');
+  assert.throws(()=>act('b','lakeReady',{item:proposal}),/đã thay đổi/);
+  assert.equal(room.farms.a.coins,90);
   act('b','lakeForfeit');
   assert.equal(match.roomOpen,true);
   assert.equal(match.deadline,undefined);
   assert.throws(()=>act('b','lakeReady'),/đã thay đổi/);
-  act('a','lakePropose',{item:'bau',amount:20});
-  const proposal=match.proposal.id;
+  assert.equal(match.proposal.id,proposal);
   assert.equal(room.farms.a.coins,108);
   assert.throws(()=>act('a','lakeReady',{item:proposal}),/đã thay đổi/);
   assert.throws(()=>act('b','lakeReady',{item:'old'}),/đã thay đổi/);

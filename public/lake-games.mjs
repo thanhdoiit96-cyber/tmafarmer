@@ -62,7 +62,8 @@ export function advanceLakeGames(room,time){
       match.status==='invite'&&(time>=match.deadline||present.includes(false))){
       delete room.lakeMatches[match.id];changed=true;
     }else if(match.status==='play'&&present.includes(false)){
-      finish(room,match,present.indexOf(true),'left',time);match.roomOpen=false;changed=true;
+      finish(room,match,present.indexOf(true),'left',time);
+      match.roomOpen=false;delete match.proposal;changed=true;
     }else if(match.status==='play'&&time>=match.deadline){
       finish(room,match,other(match.turn),'timeout',time);changed=true;
     }else if(match.roomOpen&&present.includes(false)){
@@ -215,7 +216,7 @@ export function playLakeGame(room,id,input,time,{nearLake,ErrorType=Error,random
     return 'Đã rời phòng.';
   }
   if(action==='lakePropose'){
-    check(match.roomOpen&&match.status==='done'&&!match.proposal,'Phòng đang có trận hoặc đang chờ xác nhận.');
+    check(match.roomOpen&&!match.proposal,'Phòng đã đóng hoặc đang chờ xác nhận.');
     check(Object.hasOwn(lakeGames,item)&&lakeStakes.includes(amount),'Trò chơi hoặc mức cược không hợp lệ.');
     check(room.farms[id].coins>=amount,'Bạn chưa đủ xu để đặt cược.');
     match.proposal={id:input.requestId,by:side,game:item,stake:amount};
